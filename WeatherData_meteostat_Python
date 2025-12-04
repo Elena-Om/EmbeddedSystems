@@ -1,0 +1,133 @@
+import datetime
+import pandas as pd
+import matplotlib.pyplot as plt
+from meteostat import Point, Daily
+
+# 1. Region (Thessaloniki as an example), Coordinates from Google Maps
+THESSALONIKI_LAT = 40.6401
+THESSALONIKI_LON = 22.9440
+THESSALONIKI_ALT = 34  # Approximate elevation in meters
+
+# Target year for detailed analysis
+TARGET_YEAR = 2024
+
+# Number of years for monthly average analysis 
+YEARS_FOR_AVERAGE = 30 
+
+# Output CSV file name
+CSV_FILENAME = 'monthly_mean_temperatures.csv'
+
+# Month for plotting  
+PLOT_MONTH = 1 
+PLOT_MONTH_NAME = 'January'
+
+location = Point(THESSALONIKI_LAT, THESSALONIKI_LON, THESSALONIKI_ALT)
+print(f"Analyzing weather data for: Thessaloniki (Lat: {THESSALONIKI_LAT}, Lon: {THESSALONIKI_LON})")
+
+# 1. Daily Analysis for a Specific Year
+# Max/Min mean temp and Max temp variation.
+
+print(f"\n 1. Daily analysis for year {TARGET_YEAR}")
+start_year = datetime.datetime(TARGET_YEAR, 1, 1)
+end_year = datetime.datetime(TARGET_YEAR, 12, 31)
+
+# Fetch daily data for the target year
+data_yearly_request = Daily(location, start_year, end_year)
+data_yearly = data_yearly_request.fetch()
+
+# Ensure the dataframe is not empty and has the required columns
+if data_yearly.empty:
+    print(f"No data available for {TARGET_YEAR}. Exiting script.")
+else:
+    #Day with the highest mean temperature (tavg)
+    max_tavg_day = data_yearly['tavg'].idxmax()
+    max_tavg_value = data_yearly['tavg'].max()
+    print(f"  - Day with the highest mean temperature: {max_tavg_day.strftime('%Y-%m-%d')} ({max_tavg_value:.1f}°C)")
+
+    #Day with the lowest mean temperature (tavg)
+    min_tavg_day = data_yearly['tavg'].idxmin()
+    min_tavg_value = data_yearly['tavg'].min()
+    print(f"  - Day with the lowest mean temperature: {min_tavg_day.strftime('%Y-%m-%d')} ({min_tavg_value:.1f}°C)")
+
+    #Day with the greatest temperature variation (tmax - tmin)
+    # Calculate temperature variation
+    data_yearly['t_range'] = data_yearly['tmax'] - data_yearly['tmin']
+    
+    max_range_day = data_yearly['t_range'].idxmax()
+    max_range_value = data_yearly['t_range'].max()
+    print(f"Day with the greatest temperature variation: {max_range_day.strftime('%Y-%m-%d')} ({max_range_value:.1f}°C)")
+
+# 2. Monthly Mean Temperature for the Last 30 Years
+# Calculate monthly averages and save them to a csv.
+
+print(f"\n 2. Monthly mean temperature calculation and csv export")
+
+# Define the period (up to 30 years ago from today)
+today = datetime.datetime.now()
+start_history = datetime.datetime(today.year - YEARS_FOR_AVERAGE, 1, 1)
+end_history = datetime.datetime(today.year -1, 12, 31) 
+
+print(f"Fetching data from {start_history.year} to {end_history.year}...")
+
+# Fetch the daily data
+data_history_request = Daily(location, start_history, end_history)
+data_history = data_history_request.fetch()
+
+if data_history.empty:
+    print("No data available. Cannot proceed.")
+else:
+    # Reset index to make the 'time' column available for grouping
+    data_history = data_history.reset_index()
+
+    # Create new columns for Year and Month
+    data_history['Year'] = data_history['time'].dt.year
+    data_history['Month'] = data_history['time'].dt.month
+
+    # Group by Year and Month and calculate the mean of 'tavg'
+    monthly_avg = data_history.groupby(['Year', 'Month'])['tavg'].mean().reset_index()
+    
+    # Rename the mean temperature column as requested
+    monthly_avg.rename(columns={'tavg': 'Mean Temperature'}, inplace=True)
+    
+    # Reorder/select columns to match the required format: «Έτος, Μήνας, Μέση, Θερμοκρασία»
+    #monthly_avg['Έτος'] = monthly_avg['Year']
+    #monthly_avg['Μήνας'] = monthly_avg['Month']
+    final_csv_data = monthly_avg[['Year', 'Month', 'Mean Temperature']]
+    
+    # Export to CSV
+    final_csv_data.to_csv(CSV_FILENAME, index=False, encoding='utf-8')
+    print(f"Successfully calculated monthly averages and saved to **{CSV_FILENAME}**")
+
+
+    # 3. Plotting monthly averages
+    # Plot the mean temperatures for a specific month across all years.
+    
+    print(f"\n 3. Plotting Monthly Averages for Month {PLOT_MONTH}")
+
+    # Filter the DataFrame for the selected month
+    plot_data = final_csv_data[final_csv_data['Month'] == PLOT_MONTH]
+
+    if plot_data.empty:
+        print(f"No data available for month {PLOT_MONTH}.")
+    else:
+        # Create the plot
+        plt.figure(figsize=(12, 6))
+        plt.plot(plot_data['Year'], plot_data['Mean Temperature'], marker='o', linestyle='-', color='b')
+        
+        # Add labels and title
+        plt.title(f'Mean temperature for {PLOT_MONTH_NAME} ({start_history.year}-{end_history.year})')
+        plt.xlabel('Year')
+        plt.ylabel('Mean Temperature (°C)')
+        
+        # Improve X-axis labels for readability (show every 5th year)
+        year_ticks = plot_data['Year'].tolist()
+        plt.xticks(year_ticks[::5], rotation=45, ha='right')
+        plt.grid(True, linestyle='--', alpha=0.7)
+        plt.tight_layout()
+        
+        # Save the plot as an image file
+        image_filename = f'monthly_avg_temp_month_{PLOT_MONTH}.png'
+        plt.savefig(image_filename)
+        
+        print(f"Successfully generated and saved the plot to **{image_filename}**")
+        plt.show()
